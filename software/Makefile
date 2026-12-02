@@ -26,7 +26,7 @@ ifeq ($(UNAME), Linux)
   CFLAGS += -fno-diagnostics-show-caret
   LDFLAGS += -lm -lrt
   LDFLAGS += `pkg-config --libs libusb-1.0`
-	MKDIR_CMD = mkdir -p
+  MKDIR_CMD = mkdir -p
   EXTCAP_PATH = ~/.local/lib/wireshark/extcap
 else ifeq ($(UNAME), Darwin)
   BREW_PKGCONFIG := $(shell brew --cellar pkg-config)/$(shell brew list --versions pkg-config | tr ' ' '\n' | tail -1)/bin/pkg-config
@@ -34,17 +34,18 @@ else ifeq ($(UNAME), Darwin)
   CFLAGS += -DOS_LINUX
   CFLAGS += `$(BREW_PKGCONFIG) --cflags libusb-1.0`
   LDFLAGS += `$(BREW_PKGCONFIG) --libs libusb-1.0`
-	MKDIR_CMD = mkdir -p
+  MKDIR_CMD = mkdir -p
   EXTCAP_PATH = ~/.local/lib/wireshark/extcap
 else
   BIN = usb_sniffer.exe
   CFLAGS += -DOS_WINDOWS
   CFLAGS += `pkg-config --cflags libusb-1.0`
+  CFLAGS += -fno-diagnostics-show-caret
   LDFLAGS += -Wl,--subsystem,console
   LIB_PATH = `pkg-config --variable=libdir libusb-1.0`
   LDFLAGS += $(LIB_PATH)/libusb-1.0.a
   LDFLAGS += $(LIB_PATH)/libwinpthread.a
-	MKDIR_CMD = md
+  MKDIR_CMD = md
   EXTCAP_PATH = $(APPDATA)/Wireshark/extcap/
 endif
 
@@ -68,3 +69,5 @@ prog_sram:
 
 prog_flash:
 	./usb_sniffer --fpga-flash ../fpga/impl/usb_sniffer_impl.jed
+
+

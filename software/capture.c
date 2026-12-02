@@ -646,7 +646,11 @@ static void data_event(void)
 //-----------------------------------------------------------------------------
 static void desync_error(void)
 {
-  capture_info(capture_ts, "Error: protocol desynchronization, stopping the capture");
+  char *msg = "Error: protocol desynchronization, stopping the capture";
+
+  log_print(msg);
+
+  capture_info(capture_ts, msg);
 
   char header[256] = {0};
 
@@ -773,16 +777,16 @@ bool capture_start(void)
 
   usb_ctrl_init();
 
-  usb_ctrl(CaptureCtrl_Enable, 0);
   usb_ctrl(CaptureCtrl_Reset, 1);
-
-  usb_flush_data();
+  usb_ctrl(CaptureCtrl_Enable, 0);
 
   usb_ctrl(CaptureCtrl_Speed0, g_opt.capture_speed & 1);
   usb_ctrl(CaptureCtrl_Speed1, g_opt.capture_speed & 2);
 
-  usb_ctrl(CaptureCtrl_Reset, 0);
+  usb_flush_data();
+
   usb_ctrl(CaptureCtrl_Enable, 1);
+  usb_ctrl(CaptureCtrl_Reset, 0);
 
   log_print("Starting capture");
 

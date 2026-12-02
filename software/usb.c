@@ -32,15 +32,9 @@ enum
 #define DATA_ENDPOINT          0x82
 #define DATA_ENDPOINT_SIZE     512
 #define TRANSFER_SIZE          (DATA_ENDPOINT_SIZE * 2000)
-#define TRANSFER_TIMEOUT       250 // ms
-
-#if defined(OS_WINDOWS)
-  #define TRANSFER_COUNT       128
-#elif defined(OS_LINUX)
-  #define TRANSFER_COUNT       16
-#else
-  #error "Unknown OS"
-#endif
+#define TRANSFER_TIMEOUT_MIN   1000 // ms
+#define TRANSFER_TIMEOUT_MAX   3000 // ms
+#define TRANSFER_COUNT         16
 
 /*- Variables ---------------------------------------------------------------*/
 static libusb_device_handle *g_usb_handle = NULL;
@@ -50,7 +44,7 @@ static bool g_speed_test = false;
 static u64 g_speed_test_time;
 static int g_speed_test_size;
 static u64 g_speed_test_count;
-static u64 g_logged_delta = 0;
+static u64 g_logged_time = 1;
 
 /*- Implementations ---------------------------------------------------------*/
 
@@ -251,6 +245,7 @@ void usb_ctrl(int index, int value)
 //-----------------------------------------------------------------------------
 void usb_flush_data(void)
 {
+  int cnt = 0;
   int rc, size;
   u8 buf[DATA_ENDPOINT_SIZE];
 
@@ -258,70 +253,87 @@ void usb_flush_data(void)
   {
     rc = libusb_bulk_transfer(g_usb_handle, DATA_ENDPOINT, buf, sizeof(buf), &size, 20);
 
-    if (rc == LIBUSB_ERROR_TIMEOUT)
-      break;
+    if (rc == LIBUSB_ERROR_TIMEOUT && 0 == size)
+      cnt++;
     else
       usb_check_error(rc, "libusb_bulk_transfer()");
+
+    if (5 == cnt)
+      break;
   }
 }
 
 //-----------------------------------------------------------------------------
 static void LIBUSB_CALL usb_capture_callback(struct libusb_transfer *transfer)
 {
+  u64 time = os_get_time();
   int rc;
 
   if (LIBUSB_TRANSFER_TIMED_OUT == transfer->status)
     {}
+  else if (LIBUSB_TRANSFER_ERROR == transfer->status)
+    os_error("usb_capture_callback(): LIBUSB_TRANSFER_ERROR\n");
   else if (LIBUSB_TRANSFER_COMPLETED != transfer->status)
     os_error("usb_capture_callback(): %d\n", transfer->status);
+
+  g_speed_test_size += transfer->actual_length;
+
+  u64 delta = time - g_speed_test_time;
+
+  if (delta > 1000)
+  {
+    f64 speed = (f64)g_speed_test_size / ((f64)delta / 1000.0);
+    char unit = ' ';
+
+    if (speed > 1000000.0)
+    {
+      speed /= 1000000.0;
+      unit = 'M';
+    }
+    else if (speed > 1000.0)
+    {
+      speed /= 1000.0;
+      unit = 'K';
+    }
+
+    log_print("Transfer rate = %6.2f %cB/s", speed, unit);
+
+    g_speed_test_size = 0;
+    g_speed_test_time = time;
+  }
 
   if (g_speed_test)
   {
     u16 *data = (u16 *)transfer->buffer;
     int count = transfer->actual_length / sizeof(u16);
-    u64 time, delta;
 
     for (int i = 0; i < count; i++)
       os_check(data[i] == os_rand16(0), "data error during the speed test on count %d", g_speed_test_count + i);
 
     g_speed_test_count += count;
-    g_speed_test_size  += transfer->actual_length;
-
-    time = os_get_time();
-    delta = time - g_speed_test_time;
-
-    if (delta > 1000)
-    {
-      f64 speed = (f64)g_speed_test_size / ((f64)delta / 1000.0) / 1000000.0;
-
-      printf("Transfer rate: %5.2f MB/s\n", speed);
-
-      g_speed_test_size = 0;
-      g_speed_test_time = time;
-    }
   }
   else
   {
-    u64 delta = os_get_time();
-
     capture_callback(transfer->buffer, transfer->actual_length);
-
-    delta = os_get_time() - delta;
-
-    if (delta > g_logged_delta)
-    {
-      g_logged_delta = delta;
-      log_print("Processing time = %d ms (size = %d bytes)", (int)delta, (int)transfer->actual_length);
-    }
   }
 
   rc = libusb_submit_transfer(transfer);
   usb_check_error(rc, "libusb_submit_transfer() in usb_capture_callback()");
+
+  time = os_get_time() - time;
+
+  if (time > g_logged_time)
+  {
+    log_print("Processing time = %d ms (size = %d bytes)", (int)time, (int)transfer->actual_length);
+    g_logged_time = time;
+  }
 }
 
 //-----------------------------------------------------------------------------
 void usb_data_transfer(void)
 {
+  int inc = (TRANSFER_TIMEOUT_MAX - TRANSFER_TIMEOUT_MIN) / TRANSFER_COUNT;
+
   for (int i = 0; i < TRANSFER_COUNT; i++)
   {
     int rc;
@@ -331,7 +343,7 @@ void usb_data_transfer(void)
     os_check(g_transfers[i], "libusb_alloc_transfer()");
 
     libusb_fill_bulk_transfer(g_transfers[i], g_usb_handle, DATA_ENDPOINT,
-        g_buffers[i], TRANSFER_SIZE, usb_capture_callback, NULL, TRANSFER_TIMEOUT);
+        g_buffers[i], TRANSFER_SIZE, usb_capture_callback, NULL, TRANSFER_TIMEOUT_MIN + inc * i);
 
     rc = libusb_submit_transfer(g_transfers[i]);
     usb_check_error(rc, "libusb_submit_transfer()");
