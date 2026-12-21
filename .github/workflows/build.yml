@@ -1,0 +1,51 @@
+name: Build USB Sniffer
+
+on:
+  # push:
+  # pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: software/usb_sniffer
+          - os: windows-latest
+            binary: software/usb_sniffer.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libusb-1.0-0-dev pkg-config
+
+      - name: Set up MSYS2
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Build Linux binary
+        if: runner.os == 'Linux'
+        run: make -C software
+
+      - name: Build Windows binary
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: make -C software
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-sniffer-${{ runner.os }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
