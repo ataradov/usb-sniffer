@@ -94,7 +94,8 @@ It is a good idea to run this test after significant changes to the hardware set
 
 ## Installation
 
-Pre-built binaries are provided in the Releases section of this repo.
+Pre-built binaries are provided for [Linux](https://github.com/ataradov/usb-sniffer/releases/latest/download/usb_sniffer) and
+[Windows](https://github.com/ataradov/usb-sniffer/releases/latest/download/usb_sniffer.exe).
 
 To use with Wireshark, copy the file into the extcap plugin directory. Typical
 locations are `~/.local/lib/wireshark/extcap` on Linux, and
@@ -102,13 +103,6 @@ locations are `~/.local/lib/wireshark/extcap` on Linux, and
 provided in the `Help -> About Wireshark -> Folders -> Personal Extcap path`.
 
 For Linux, make sure that the binary file has an executable attribute set.
-
-## Build
-
-The GitHub Actions build workflow builds binaries for Linux and Windows. To start
-it manually, open **Actions -> Build USB Sniffer -> Run workflow**, select the
-branch to build from the **Branch** dropdown, and click **Run workflow**. After
-the run succeeds, download the binaries from its artifacts.
 
 ## Usage
 

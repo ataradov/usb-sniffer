@@ -4,6 +4,12 @@ on:
   # push:
   # pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the build artifacts as a GitHub Release
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -49,3 +55,38 @@ jobs:
           name: usb-sniffer-${{ runner.os }}
           path: ${{ matrix.binary }}
           if-no-files-found: error
+
+  publish-release:
+    name: Publish Release
+    needs: build
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/usb_sniffer \
+              dist/usb_sniffer.exe \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist/usb_sniffer \
+              dist/usb_sniffer.exe \
+              --target "$GITHUB_SHA" \
+              --title "USB Sniffer build ${{ github.run_number }}" \
+              --notes "Build from commit ${{ github.sha }}."
+          fi
