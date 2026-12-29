@@ -59,6 +59,19 @@ end
 wire turnaround_w = dir_r ^ ulpi_dir_i;
 
 //-----------------------------------------------------------------------------
+// The PHY aborts a register write if it needs the bus before the write is done,
+// so the new values only count once the stop was accepted. An aborted write starts
+// again from the command.
+reg       wr_func_r = 1'b0;
+reg       wr_reg_r  = 1'b0;
+reg [4:0] wr_data_r = 5'h00;
+
+wire bus_free_w  = !turnaround_w && !ulpi_dir_i;
+wire reg_write_w = (ST_WR_FUNC_CTRL == state_r) || (ST_WR_OTG_CTRL == state_r) ||
+    (ST_WR_REG_STOP == state_r);
+wire reg_done_w  = bus_free_w && (ST_CLEAR_STP == state_r) && wr_reg_r;
+
+//-----------------------------------------------------------------------------
 reg [1:0] xcvrselect_r = 2'b00;
 reg       termselect_r = 1'b0;
 reg [1:0] opmode_r     = 2'b11;
@@ -71,14 +84,10 @@ wire func_ctrl_update_w = (opmode_r != utmi_opmode_i || termselect_r != utmi_ter
 wire otg_ctrl_update_w = (dppulldown_r != utmi_dppulldown_i || dmpulldown_r != utmi_dmpulldown_i);
 
 always @(posedge ulpi_clk_i) begin
-  if (ST_WR_OTG_CTRL == state_r && ulpi_nxt_i) begin
-    dppulldown_r <= utmi_dppulldown_i;
-    dmpulldown_r <= utmi_dmpulldown_i;
-  end else if (ST_WR_FUNC_CTRL == state_r && ulpi_nxt_i) begin
-    xcvrselect_r <= utmi_xcvrselect_i;
-    termselect_r <= utmi_termselect_i;
-    opmode_r     <= utmi_opmode_i;
-  end
+  if (reg_done_w && !wr_func_r)
+    { dmpulldown_r, dppulldown_r } <= wr_data_r[2:1];
+  else if (reg_done_w && wr_func_r)
+    { opmode_r, termselect_r, xcvrselect_r } <= wr_data_r[4:0];
 end
 
 //-----------------------------------------------------------------------------
@@ -137,13 +146,20 @@ reg [7:0] ulpi_data_r = 8'h00;
 reg       ulpi_stp_r  = 1'b0;
 
 always @(posedge ulpi_clk_i) begin
-  if (!turnaround_w && !ulpi_dir_i) case (state_r)
+  if (ulpi_dir_i && (reg_write_w || (ST_CLEAR_STP == state_r))) begin
+    ulpi_data_r <= 8'h00;
+    ulpi_stp_r  <= 1'b0;
+    wr_reg_r    <= 1'b0;
+    state_r     <= ST_IDLE;
+  end else if (bus_free_w) case (state_r)
     ST_IDLE: begin
       if (func_ctrl_update_w) begin
         ulpi_data_r <= { CMD_REG_WRITE, REG_FUNC_CTRL };
+        wr_func_r   <= 1'b1;
         state_r     <= ST_WR_FUNC_CTRL;
       end else if (otg_ctrl_update_w) begin
         ulpi_data_r <= { CMD_REG_WRITE, REG_OTG_CTRL };
+        wr_func_r   <= 1'b0;
         state_r     <= ST_WR_OTG_CTRL;
       end else if (utmi_tx_valid_i) begin
         ulpi_data_r <= { CMD_TX, 2'b00, utmi_tx_data_i[3:0] };
@@ -154,6 +170,7 @@ always @(posedge ulpi_clk_i) begin
     ST_WR_FUNC_CTRL: begin
       if (ulpi_nxt_i) begin
         ulpi_data_r <= { 3'b010, utmi_opmode_i, utmi_termselect_i, utmi_xcvrselect_i };
+        wr_data_r   <= { utmi_opmode_i, utmi_termselect_i, utmi_xcvrselect_i };
         state_r     <= ST_WR_REG_STOP;
       end
     end
@@ -161,6 +178,7 @@ always @(posedge ulpi_clk_i) begin
     ST_WR_OTG_CTRL: begin
       if (ulpi_nxt_i) begin
         ulpi_data_r <= { 5'b00000, utmi_dmpulldown_i, utmi_dppulldown_i, 1'b0 };
+        wr_data_r   <= { 2'b00, utmi_dmpulldown_i, utmi_dppulldown_i, 1'b0 };
         state_r     <= ST_WR_REG_STOP;
       end
     end
@@ -169,6 +187,7 @@ always @(posedge ulpi_clk_i) begin
       if (ulpi_nxt_i) begin
         ulpi_data_r <= 8'h00;
         ulpi_stp_r  <= 1'b1;
+        wr_reg_r    <= 1'b1;
         state_r     <= ST_CLEAR_STP;
       end
     end
@@ -187,6 +206,7 @@ always @(posedge ulpi_clk_i) begin
 
     ST_CLEAR_STP: begin
       ulpi_stp_r <= 1'b0;
+      wr_reg_r   <= 1'b0;
       state_r    <= ST_IDLE;
     end
 
